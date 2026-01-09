@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>CarVibe – Quản lý thuê xe</title>
+<style>
+body{margin:0;font-family:-apple-system,system-ui;background:#f3f4f6}
+header{background:#111827;color:#fff;padding:14px;font-size:18px;font-weight:700}
+nav{display:flex;gap:6px;padding:8px;background:#fff;position:sticky;top:0}
+nav button{flex:1;padding:10px;border:0;border-radius:10px;background:#e5e7eb;font-weight:600}
+nav button.active{background:#2563eb;color:#fff}
+.container{padding:10px}
+.card{background:#fff;border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+input,select{width:100%;padding:10px;border-radius:10px;border:1px solid #ccc;margin:6px 0}
+button.primary{background:#16a34a;color:#fff;padding:12px;border:0;border-radius:12px;font-weight:700;width:100%}
+button.danger{background:#dc2626;color:#fff;padding:10px;border:0;border-radius:10px;width:100%;margin-top:6px}
+.status-free{color:#16a34a;font-weight:700}
+.status-busy{color:#dc2626;font-weight:700}
+.status-warn{color:#ca8a04;font-weight:700}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>🚗 CarVibe – Quản lý thuê xe</header>
+
+<nav>
+<button onclick="tab('dash')" id="t-dash" class="active">Dashboard</button>
+<button onclick="tab('cars')" id="t-cars">Xe</button>
+<button onclick="tab('rent')" id="t-rent">Thuê</button>
+<button onclick="tab('logs')" id="t-logs">Lịch sử</button>
+</nav>
+
+<div class="container">
+
+<div id="dash">
+<div class="card">
+<b>Tổng xe:</b> <span id="d-total">0</span><br>
+<b>Đang thuê:</b> <span id="d-busy">0</span><br>
+<b>Doanh thu:</b> <span id="d-money">0</span> đ
+</div>
+</div>
+
+<div id="cars" class="hidden">
+<div class="card">
+<h3>Thêm xe</h3>
+<input id="c-name" placeholder="Tên xe">
+<input id="c-plate" placeholder="Biển số">
+<input id="c-price" type="number" placeholder="Giá / giờ">
+<button class="primary" onclick="addCar()">Thêm xe</button>
+</div>
+<div id="car-list"></div>
+</div>
+
+<div id="rent" class="hidden">
+<div class="card">
+<h3>Tạo đơn thuê</h3>
+<select id="r-car"></select>
+<input type="datetime-local" id="r-start">
+<input type="datetime-local" id="r-end">
+<div><b>Tiền:</b> <span id="r-money">0</span> đ</div>
+<button class="primary" onclick="rentCar()">Thuê xe</button>
+</div>
+</div>
+
+<div id="logs" class="hidden">
+<div id="log-list"></div>
+</div>
+
+</div>
+
+<script>
+const LS="carvibe_real";
+let db=JSON.parse(localStorage.getItem(LS))||{cars:[],logs:[]};
+const save=()=>localStorage.setItem(LS,JSON.stringify(db));
+
+function tab(t){
+["dash","cars","rent","logs"].forEach(i=>{
+document.getElementById(i).classList.add("hidden");
+document.getElementById("t-"+i).classList.remove("active");
+});
+document.getElementById(t).classList.remove("hidden");
+document.getElementById("t-"+t).classList.add("active");
+render();
+}
+
+function addCar(){
+if(!c-name.value||!c-plate.value||!c-price.value)return;
+db.cars.push({id:Date.now(),name:c-name.value,plate:c-plate.value,price:+c-price.value,rent:null});
+c-name.value=c-plate.value=c-price.value="";
+save();render();
+}
+
+function rentCar(){
+const car=db.cars.find(c=>c.id==r-car.value);
+const s=new Date(r-start.value).getTime();
+const e=new Date(r-end.value).getTime();
+if(!car||!s||!e||e<=s)return;
+const h=(e-s)/3600000;
+car.rent={start:s,end:e,money:Math.ceil(h*car.price)};
+save();render();
+}
+
+function returnCar(id){
+const car=db.cars.find(c=>c.id===id);
+const now=Date.now();
+let total=car.rent.money;
+if(now>car.rent.end){
+total+=Math.ceil(((now-car.rent.end)/3600000)*car.price*1.5);
+}
+db.logs.push({car:car.name, money:total, time:Date.now()});
+car.rent=null;
+save();render();
+}
+
+function status(car){
+if(!car.rent)return"free";
+const now=Date.now();
+if(car.rent.end-now<3600000&&car.rent.end>now)return"warn";
+return"busy";
+}
+
+function render(){
+d-total.textContent=db.cars.length;
+d-busy.textContent=db.cars.filter(c=>c.rent).length;
+d-money.textContent=db.logs.reduce((a,b)=>a+b.money,0);
+
+car-list.innerHTML="";
+r-car.innerHTML="<option value=''>Chọn xe</option>";
+db.cars.forEach(c=>{
+if(!c.rent)r-car.innerHTML+=`<option value="${c.id}">${c.name}</option>`;
+const st=status(c);
+car-list.innerHTML+=`
+<div class="card">
+<b>${c.name}</b> (${c.plate})<br>
+<span class="status-${st}">${st==="free"?"Trống":st==="warn"?"Sắp hết":"Đang thuê"}</span>
+${c.rent?`<div>💰 ${c.rent.money} đ</div>
+<button class="danger" onclick="returnCar(${c.id})">Trả xe</button>`:""}
+</div>`;
+});
+
+log-list.innerHTML="";
+db.logs.forEach(l=>{
+log-list.innerHTML+=`<div class="card">${l.car} – ${l.money} đ</div>`;
+});
+}
+
+[r-start,r-end,r-car].forEach(el=>el.onchange=()=>{
+const car=db.cars.find(c=>c.id==r-car.value);
+if(!car)return;
+const s=new Date(r-start.value).getTime();
+const e=new Date(r-end.value).getTime();
+if(e>s)r-money.textContent=Math.ceil(((e-s)/3600000)*car.price);
+});
+
+render();
+setInterval(render,60000);
+</script>
+</body>
+</html>
